@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Premier Google Reviews Dashboard
 
-## Getting Started
+Internal dashboard for tracking Google Business Profile reviews across all
+**Prime Infusions** and **Premier Hematology** locations. Most locations are
+joint practices with two separate Google listings (one per company); the
+dashboard shows combined stats per location plus a per-company breakdown,
+12-month review growth, rating distributions, and recent reviews.
 
-First, run the development server:
+Built with Next.js (App Router), React, Tailwind CSS 4, and Recharts.
+
+## Getting started
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) — it redirects to `/dashboard`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other scripts: `npm run build`, `npm run start`, `npm run lint`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Data: mock today, real API later
 
-## Learn More
+All data currently comes from [`lib/mock-data.ts`](lib/mock-data.ts). The mock
+data mirrors the Google Business Profile API shape and already contains the
+**real GBP location IDs** for every listing, so the mapping is ready the moment
+API access is approved. Review counts, ratings, and review text are realistic
+placeholders.
 
-To learn more about Next.js, take a look at the following resources:
+[`lib/google-business.ts`](lib/google-business.ts) is the abstraction layer.
+When Google API access lands:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Set `USE_REAL_API = true` in `lib/google-business.ts`.
+2. Add credentials to `.env.local` (see the file header for the variable
+   names). These are server-side secrets — never prefix them with
+   `NEXT_PUBLIC_`.
+3. Replace the `TODO` blocks in each function with the real API calls, and
+   create `lib/location-config.ts` to pair each company's GBP listing to a
+   shared location ID.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The module imports `server-only`, so any attempt to use it from client code
+fails at build time — data must flow through server components or route
+handlers (see `app/dashboard/page.tsx`).
 
-## Deploy on Vercel
+## Deploy
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Standard Next.js deployment (Vercel works out of the box). Before deploying
+with real review data, decide whether the dashboard should sit behind a login.

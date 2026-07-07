@@ -1,16 +1,28 @@
 // ============================================================
 // Google Business Profile API Abstraction Layer
 //
+// SERVER-ONLY MODULE. The `server-only` import below makes the
+// build fail if this file is ever pulled into client code —
+// the real API uses OAuth secrets that must never reach the
+// browser. Call these functions from server components or
+// route handlers only, and pass the resulting data down as
+// props (see app/dashboard/page.tsx).
+//
 // Current state: all data returns from mock-data.ts.
 //
 // When your API access is approved:
 //   1. Set USE_REAL_API = true
-//   2. Add to .env.local:
+//   2. Add to .env.local (server-side only — do NOT use
+//      NEXT_PUBLIC_ prefixes for any of these):
 //        GOOGLE_CLIENT_ID=...
 //        GOOGLE_CLIENT_SECRET=...
 //        GOOGLE_REFRESH_TOKEN_PI=...      ← Prime Infusions account
 //        GOOGLE_REFRESH_TOKEN_PH=...      ← Premier Hematology account
 //   3. Each function has a TODO comment showing what to replace.
+//
+// Reviews endpoint reference (per-listing, for when pagination
+// beyond recentReviews is needed):
+//   https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
 //
 // NOTE on pairing strategy (real API):
 //   Both companies have separate Google Business accounts. When
@@ -21,6 +33,7 @@
 //   location ID, e.g. "accounts/.../locations/abc" → "loc-01").
 // ============================================================
 
+import 'server-only';
 import { MOCK_LOCATIONS, type Location } from './mock-data';
 
 const USE_REAL_API = false; // flip to true when API access is approved
@@ -66,33 +79,6 @@ export async function getLocation(locationId: string): Promise<Location | null> 
 
   await delay(150);
   return MOCK_LOCATIONS.find((l) => l.id === locationId) ?? null;
-}
-
-/**
- * Returns all reviews for a single company listing at a location.
- * companyIndex: 0 = Prime Infusions, 1 = Premier Hematology
- */
-export async function getListingReviews(
-  locationId: string,
-  companyIndex: 0 | 1,
-  pageSize = 5
-) {
-  if (USE_REAL_API) {
-    // TODO: Replace with real Google Business Profile API call
-    // Reference: https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
-    //
-    // const listing = locationConfig[locationId][companyIndex];
-    // const response = await fetch(
-    //   `https://mybusiness.googleapis.com/v4/${listing.resourceName}/reviews?pageSize=${pageSize}`,
-    //   { headers: { Authorization: `Bearer ${await getAccessToken(listing.company)}` } }
-    // );
-    // return (await response.json()).reviews.map(transformReview);
-    throw new Error('Real API not yet configured.');
-  }
-
-  await delay(100);
-  const location = MOCK_LOCATIONS.find((l) => l.id === locationId);
-  return location?.listings[companyIndex].recentReviews.slice(0, pageSize) ?? [];
 }
 
 // ── Helpers ───────────────────────────────────────────────────

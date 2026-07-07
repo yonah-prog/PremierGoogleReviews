@@ -83,6 +83,7 @@ const addDist = (a: RatingDistribution, b: RatingDistribution): RatingDistributi
 
 const wavg = (a: CompanyListing, b: CompanyListing) => {
   const t = a.totalReviewCount + b.totalReviewCount;
+  if (t === 0) return 0; // possible with real API data for a brand-new location
   return Math.round(((a.averageRating * a.totalReviewCount + b.averageRating * b.totalReviewCount) / t) * 10) / 10;
 };
 
