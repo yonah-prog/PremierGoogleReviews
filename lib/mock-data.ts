@@ -91,9 +91,13 @@ function rev(id: string, name: string, stars: 1|2|3|4|5, comment: string, date: 
   return { id, reviewerName: name, starRating: stars, comment, createTime: date, company: co };
 }
 
-type ListingData = Omit<CompanyListing, 'company'>;
+export type ListingData = Omit<CompanyListing, 'company'>;
 
-function loc(
+/**
+ * Builds a Location from per-company listing data, computing the
+ * combined stats. Also used by the real API path in google-business.ts.
+ */
+export function buildLocation(
   id: string, locationName: string, address: string, city: string, state: string,
   piData: ListingData, phData?: ListingData
 ): Location {
@@ -121,7 +125,7 @@ function loc(
 export const MOCK_LOCATIONS: Location[] = [
 
   // ── Astoria ────────────────────────────────────────────────
-  loc('loc-01', 'Astoria', '2531 30th Rd #1F', 'Astoria', 'NY',
+  buildLocation('loc-01', 'Astoria', '2531 30th Rd #1F', 'Astoria', 'NY',
     {
       googleBusinessId: '10738696115445060816',
       totalReviewCount: 96, averageRating: 4.7,
@@ -146,34 +150,34 @@ export const MOCK_LOCATIONS: Location[] = [
     }
   ),
 
-  // ── Atlanta ────────────────────────────────────────────────
-  loc('loc-02', 'Atlanta', '325 Hammond Dr SW, Suite 201', 'Atlanta', 'GA',
+  // ── Staten Island ──────────────────────────────────────────
+  buildLocation('loc-02', 'Staten Island', '1332 Rockland Ave', 'Staten Island', 'NY',
     {
-      googleBusinessId: '11779758117136572300',
+      googleBusinessId: '18213107048251498447',
       totalReviewCount: 38, averageRating: 4.5,
       ratingDistribution: { 5:18, 4:11, 3:5, 2:3, 1:1 },
       monthlySnapshots: snap([25,27,28,29,30,31,32,33,34,36,37,38]),
       recentReviews: [
-        rev('pi-atl-1','Denise H.',5,'So glad this opened in Atlanta. The infusion nursing team is highly professional and made my first visit completely comfortable.','2026-03-07','Prime Infusions'),
-        rev('pi-atl-2','Marcus W.',4,'Clean modern facility and knowledgeable nurses. The online check-in is seamless and I was seen within minutes of my appointment time.','2026-02-22','Prime Infusions'),
-        rev('pi-atl-3','Tanya B.',5,'Excellent care for my biologic infusion. The nurses are attentive throughout and the facility has a calming, professional environment.','2026-01-15','Prime Infusions'),
+        rev('pi-si-1','Denise H.',5,'So glad this opened on Staten Island. The infusion nursing team is highly professional and made my first visit completely comfortable.','2026-03-07','Prime Infusions'),
+        rev('pi-si-2','Marcus W.',4,'Clean modern facility and knowledgeable nurses. The online check-in is seamless and I was seen within minutes of my appointment time.','2026-02-22','Prime Infusions'),
+        rev('pi-si-3','Tanya B.',5,'Excellent care for my biologic infusion. The nurses are attentive throughout and the facility has a calming, professional environment.','2026-01-15','Prime Infusions'),
       ],
     },
     {
-      googleBusinessId: '12619798453105284635',
+      googleBusinessId: '02419878893149875297',
       totalReviewCount: 31, averageRating: 4.6,
       ratingDistribution: { 5:17, 4:9, 3:3, 2:1, 1:1 },
       monthlySnapshots: snap([19,21,22,23,24,25,26,27,28,29,30,31]),
       recentReviews: [
-        rev('ph-atl-1','Jerome L.',5,'Dr. Williams is an outstanding hematologist. He explained my condition clearly and put together a treatment plan that actually works.','2026-03-05','Premier Hematology'),
-        rev('ph-atl-2','Sandra P.',4,'Great hematology care in Atlanta. The team is growing quickly and already provides the same quality I experienced in New York.','2026-02-20','Premier Hematology'),
-        rev('ph-atl-3','Terrence M.',5,'Appreciated that the hematology and infusion teams coordinate so well. Saved me an extra trip to get everything handled in one visit.','2026-01-12','Premier Hematology'),
+        rev('ph-si-1','Jerome L.',5,'Dr. Williams is an outstanding hematologist. He explained my condition clearly and put together a treatment plan that actually works.','2026-03-05','Premier Hematology'),
+        rev('ph-si-2','Sandra P.',4,'Great hematology care on Staten Island. The team provides the same quality I experienced at their other New York locations.','2026-02-20','Premier Hematology'),
+        rev('ph-si-3','Terrence M.',5,'Appreciated that the hematology and infusion teams coordinate so well. Saved me an extra trip to get everything handled in one visit.','2026-01-12','Premier Hematology'),
       ],
     }
   ),
 
   // ── Boro Park ──────────────────────────────────────────────
-  loc('loc-03', 'Boro Park', '3711 13th Ave', 'Brooklyn', 'NY',
+  buildLocation('loc-03', 'Boro Park', '3711 13th Ave', 'Brooklyn', 'NY',
     {
       googleBusinessId: '14210884734638433633',
       totalReviewCount: 71, averageRating: 4.6,
@@ -199,7 +203,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Brooklyn ───────────────────────────────────────────────
-  loc('loc-04', 'Brooklyn', '5221 Foster Ave', 'Brooklyn', 'NY',
+  buildLocation('loc-04', 'Brooklyn', '5221 Foster Ave', 'Brooklyn', 'NY',
     {
       googleBusinessId: '17075831480374234182',
       totalReviewCount: 134, averageRating: 4.7,
@@ -225,7 +229,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Five Towns ─────────────────────────────────────────────
-  loc('loc-05', 'Five Towns', '270 Doughty Blvd', 'Inwood', 'NY',
+  buildLocation('loc-05', 'Five Towns', '270 Doughty Blvd', 'Inwood', 'NY',
     {
       googleBusinessId: '00267445265750631918',
       totalReviewCount: 89, averageRating: 4.8,
@@ -251,7 +255,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Great Neck ─────────────────────────────────────────────
-  loc('loc-06', 'Great Neck', '170 Great Neck Rd, Suite 1', 'Great Neck', 'NY',
+  buildLocation('loc-06', 'Great Neck', '170 Great Neck Rd, Suite 1', 'Great Neck', 'NY',
     {
       googleBusinessId: '02193610038568903837',
       totalReviewCount: 103, averageRating: 4.8,
@@ -277,7 +281,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Howard Beach ───────────────────────────────────────────
-  loc('loc-07', 'Howard Beach', '161-50 92nd St', 'Howard Beach', 'NY',
+  buildLocation('loc-07', 'Howard Beach', '161-50 92nd St', 'Howard Beach', 'NY',
     {
       googleBusinessId: '04561367180290153511',
       totalReviewCount: 67, averageRating: 4.5,
@@ -303,7 +307,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Jamaica ────────────────────────────────────────────────
-  loc('loc-08', 'Jamaica', '140-40 Queens Blvd', 'Jamaica', 'NY',
+  buildLocation('loc-08', 'Jamaica', '140-40 Queens Blvd', 'Jamaica', 'NY',
     {
       googleBusinessId: '06993402801402501399',
       totalReviewCount: 78, averageRating: 4.4,
@@ -329,7 +333,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Manhattan ──────────────────────────────────────────────
-  loc('loc-09', 'Manhattan', '55 E 87th St #1D', 'New York', 'NY',
+  buildLocation('loc-09', 'Manhattan', '55 E 87th St #1D', 'New York', 'NY',
     {
       googleBusinessId: '04361294600974264419',
       totalReviewCount: 156, averageRating: 4.8,
@@ -355,7 +359,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Monroe ─────────────────────────────────────────────────
-  loc('loc-10', 'Monroe', '505 NY-208', 'Monroe', 'NY',
+  buildLocation('loc-10', 'Monroe', '505 NY-208', 'Monroe', 'NY',
     {
       googleBusinessId: '02546282416370465456',
       totalReviewCount: 44, averageRating: 4.6,
@@ -381,7 +385,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Monsey ─────────────────────────────────────────────────
-  loc('loc-11', 'Monsey', '10 Johnsons Ln', 'New City', 'NY',
+  buildLocation('loc-11', 'Monsey', '10 Johnsons Ln', 'New City', 'NY',
     {
       googleBusinessId: '06370390402222377380',
       totalReviewCount: 52, averageRating: 4.7,
@@ -407,7 +411,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Port Jefferson ─────────────────────────────────────────
-  loc('loc-12', 'Port Jefferson', '2 Medical Dr', 'Port Jefferson Station', 'NY',
+  buildLocation('loc-12', 'Port Jefferson', '2 Medical Dr', 'Port Jefferson Station', 'NY',
     {
       googleBusinessId: '17115093737730924018',
       totalReviewCount: 61, averageRating: 4.6,
@@ -433,7 +437,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Queens (Fresh Meadows) ─────────────────────────────────
-  loc('loc-13', 'Queens', '163-03 Horace Harding Expy', 'Fresh Meadows', 'NY',
+  buildLocation('loc-13', 'Queens', '163-03 Horace Harding Expy', 'Fresh Meadows', 'NY',
     {
       googleBusinessId: '03536597628022610151',
       totalReviewCount: 87, averageRating: 4.5,
@@ -459,7 +463,7 @@ export const MOCK_LOCATIONS: Location[] = [
   ),
 
   // ── Texas Pharmacy (Prime Infusions only — no PH listing) ──
-  loc('loc-14', 'Texas Pharmacy', '4807 Sugar Grove Blvd, Suite 702', 'Stafford', 'TX',
+  buildLocation('loc-14', 'Texas Pharmacy', '4807 Sugar Grove Blvd, Suite 702', 'Stafford', 'TX',
     {
       googleBusinessId: '09821746749473062919',
       totalReviewCount: 29, averageRating: 4.3,

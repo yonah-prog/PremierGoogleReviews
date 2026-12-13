@@ -8,35 +8,46 @@
 // route handlers only, and pass the resulting data down as
 // props (see app/dashboard/page.tsx).
 //
-// Current state: all data returns from mock-data.ts.
+// Data source is auto-detected: if all required env vars are
+// present, live data is fetched from the Google Business
+// Profile (legacy v4) API; otherwise mock data is served.
 //
-// When your API access is approved:
-//   1. Set USE_REAL_API = true
-//   2. Add to .env.local (server-side only — do NOT use
-//      NEXT_PUBLIC_ prefixes for any of these):
-//        GOOGLE_CLIENT_ID=...
-//        GOOGLE_CLIENT_SECRET=...
-//        GOOGLE_REFRESH_TOKEN_PI=...      ← Prime Infusions account
-//        GOOGLE_REFRESH_TOKEN_PH=...      ← Premier Hematology account
-//   3. Each function has a TODO comment showing what to replace.
+// .env.local (server-side only — never NEXT_PUBLIC_):
+//   GOOGLE_CLIENT_ID=...
+//   GOOGLE_CLIENT_SECRET=...
+//   GOOGLE_REFRESH_TOKEN=...     ← one account manages both companies
+//   GBP_ACCOUNT_ID_PI=...        ← Prime Infusions location-group account #
+//   GBP_ACCOUNT_ID_PH=...        ← Premier Hematology location-group account #
 //
-// Reviews endpoint reference (per-listing, for when pagination
-// beyond recentReviews is needed):
+// Only the legacy Google My Business API (v4) is used — it is
+// the only GBP API that serves reviews, and the only one this
+// project currently has quota for. Location names/addresses come
+// from lib/location-config.ts (verified against Business Profile
+// Manager), so the Account Management / Business Information
+// APIs are not needed.
+//   Reviews reference:
 //   https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
-//
-// NOTE on pairing strategy (real API):
-//   Both companies have separate Google Business accounts. When
-//   fetching real data you will get two flat lists of locations.
-//   To group them into Location pairs for this dashboard, use
-//   the matching config in lib/location-config.ts (create that
-//   file mapping each GBP location resource name to a shared
-//   location ID, e.g. "accounts/.../locations/abc" → "loc-01").
 // ============================================================
 
 import 'server-only';
-import { MOCK_LOCATIONS, type Location } from './mock-data';
+import {
+  MOCK_LOCATIONS, buildLocation,
+  type Location, type ListingData, type Review, type CompanyName,
+  type RatingDistribution, type MonthlySnapshot,
+} from './mock-data';
+import { LOCATION_CONFIG } from './location-config';
 
-const USE_REAL_API = false; // flip to true when API access is approved
+const ENV = {
+  clientId: process.env.GOOGLE_CLIENT_ID,
+  clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  refreshToken: process.env.GOOGLE_REFRESH_TOKEN,
+  accountPi: process.env.GBP_ACCOUNT_ID_PI,
+  accountPh: process.env.GBP_ACCOUNT_ID_PH,
+};
+
+const USE_REAL_API = Boolean(
+  ENV.clientId && ENV.clientSecret && ENV.refreshToken && ENV.accountPi && ENV.accountPh
+);
 
 // ── Public API functions ──────────────────────────────────────
 
@@ -45,40 +56,171 @@ const USE_REAL_API = false; // flip to true when API access is approved
  * and per-company listing breakdowns.
  */
 export async function getLocations(): Promise<Location[]> {
-  if (USE_REAL_API) {
-    // TODO: Replace with real Google Business Profile API calls
-    //
-    // Step 1 — fetch all locations for BOTH company accounts in parallel:
-    // const [piLocations, phLocations] = await Promise.all([
-    //   fetchAllLocations(PRIME_INFUSIONS_ACCOUNT_ID, await getAccessToken('pi')),
-    //   fetchAllLocations(PREMIER_HEMATOLOGY_ACCOUNT_ID, await getAccessToken('ph')),
-    // ]);
-    //
-    // Step 2 — fetch review summaries for each location:
-    // const piWithStats = await Promise.all(piLocations.map(fetchLocationWithStats));
-    // const phWithStats = await Promise.all(phLocations.map(fetchLocationWithStats));
-    //
-    // Step 3 — pair locations using location-config.ts mapping,
-    // then compute combined stats and return Location[].
-    throw new Error('Real API not yet configured. Set USE_REAL_API = false to use mock data.');
+  if (!USE_REAL_API) {
+    await delay(300);
+    return MOCK_LOCATIONS;
   }
 
-  await delay(300);
-  return MOCK_LOCATIONS;
+  const token = await getAccessToken();
+
+  return Promise.all(
+    LOCATION_CONFIG.map(async (cfg) => {
+      const [piData, phData] = await Promise.all([
+        fetchListingData(token, ENV.accountPi!, cfg.piId, 'Prime Infusions'),
+        cfg.phId
+          ? fetchListingData(token, ENV.accountPh!, cfg.phId, 'Premier Hematology')
+          : Promise.resolve(undefined),
+      ]);
+      return buildLocation(cfg.id, cfg.locationName, cfg.address, cfg.city, cfg.state, piData, phData);
+    })
+  );
 }
 
 /**
  * Returns a single location (with both listings) by its shared location ID.
  */
 export async function getLocation(locationId: string): Promise<Location | null> {
-  if (USE_REAL_API) {
-    // TODO: Fetch both listings for this location using the config mapping,
-    // then merge into a Location object.
-    throw new Error('Real API not yet configured.');
+  const locations = await getLocations();
+  return locations.find((l) => l.id === locationId) ?? null;
+}
+
+// ── Real API: reviews via legacy v4 ───────────────────────────
+
+interface V4Review {
+  reviewId: string;
+  reviewer?: { displayName?: string; isAnonymous?: boolean };
+  starRating: 'STAR_RATING_UNSPECIFIED' | 'ONE' | 'TWO' | 'THREE' | 'FOUR' | 'FIVE';
+  comment?: string;
+  createTime: string;
+  updateTime?: string;
+}
+
+interface V4ReviewsResponse {
+  reviews?: V4Review[];
+  averageRating?: number;
+  totalReviewCount?: number;
+  nextPageToken?: string;
+  error?: { code: number; message: string; status: string };
+}
+
+const STAR_MAP: Record<string, 1 | 2 | 3 | 4 | 5> = {
+  ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5,
+};
+
+const MAX_REVIEW_PAGES = 40; // 40 × 50 = 2,000 reviews per listing, well above current counts
+
+/**
+ * Fetches every review for one listing and derives the stats the
+ * dashboard needs (distribution + monthly trend are not provided
+ * by the API, so they are computed from the full review list).
+ */
+async function fetchListingData(
+  token: string,
+  accountId: string,
+  locationId: string,
+  company: CompanyName
+): Promise<ListingData> {
+  const all: V4Review[] = [];
+  let averageRating = 0;
+  let totalReviewCount = 0;
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < MAX_REVIEW_PAGES; page++) {
+    const url = new URL(
+      `https://mybusiness.googleapis.com/v4/accounts/${accountId}/locations/${locationId}/reviews`
+    );
+    url.searchParams.set('pageSize', '50');
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const data: V4ReviewsResponse = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(
+        `GBP reviews fetch failed for ${company} location ${locationId}: ` +
+        `${data.error?.status ?? res.status} — ${data.error?.message ?? 'unknown error'}`
+      );
+    }
+
+    all.push(...(data.reviews ?? []));
+    averageRating = data.averageRating ?? averageRating;
+    totalReviewCount = data.totalReviewCount ?? totalReviewCount;
+    pageToken = data.nextPageToken;
+    if (!pageToken) break;
   }
 
-  await delay(150);
-  return MOCK_LOCATIONS.find((l) => l.id === locationId) ?? null;
+  const ratingDistribution: RatingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  for (const r of all) {
+    const s = STAR_MAP[r.starRating];
+    if (s) ratingDistribution[s]++;
+  }
+
+  // Reviews arrive newest-first; keep the 5 most recent for the panel
+  const recentReviews: Review[] = all.slice(0, 5).map((r) => ({
+    id: r.reviewId,
+    reviewerName: r.reviewer?.displayName ?? 'Google user',
+    starRating: STAR_MAP[r.starRating] ?? 5,
+    comment: r.comment ?? '',
+    createTime: r.createTime,
+    company,
+  }));
+
+  return {
+    googleBusinessId: locationId,
+    totalReviewCount,
+    averageRating: Math.round(averageRating * 10) / 10,
+    ratingDistribution,
+    monthlySnapshots: computeMonthlySnapshots(all, totalReviewCount),
+    recentReviews,
+  };
+}
+
+/**
+ * Cumulative review count at the end of each of the last 12 months,
+ * derived from review createTime values: total today minus reviews
+ * created after that month ended. (The API has no historical stats
+ * endpoint, so this is reconstructed from the full review list.)
+ */
+function computeMonthlySnapshots(reviews: V4Review[], total: number): MonthlySnapshot[] {
+  const now = new Date();
+  const snapshots: MonthlySnapshot[] = [];
+  for (let i = 11; i >= 0; i--) {
+    // First day of the month AFTER the month being snapshotted
+    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i + 1, 1));
+    const monthStart = new Date(Date.UTC(monthEnd.getUTCFullYear(), monthEnd.getUTCMonth() - 1, 1));
+    const createdAfter = reviews.filter((r) => new Date(r.createTime) >= monthEnd).length;
+    snapshots.push({
+      month: monthStart.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }) +
+        " '" + String(monthStart.getUTCFullYear()).slice(-2),
+      reviewCount: Math.max(0, total - createdAfter),
+    });
+  }
+  return snapshots;
+}
+
+// ── OAuth ─────────────────────────────────────────────────────
+
+let cachedToken: { value: string; expiresAt: number } | null = null;
+
+async function getAccessToken(): Promise<string> {
+  if (cachedToken && Date.now() < cachedToken.expiresAt) return cachedToken.value;
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: ENV.clientId!,
+      client_secret: ENV.clientSecret!,
+      refresh_token: ENV.refreshToken!,
+      grant_type: 'refresh_token',
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || data.error) {
+    throw new Error(`OAuth token refresh failed: ${data.error ?? res.status} — ${data.error_description ?? ''}`);
+  }
+  // Refresh 5 minutes before actual expiry
+  cachedToken = { value: data.access_token, expiresAt: Date.now() + (data.expires_in - 300) * 1000 };
+  return data.access_token;
 }
 
 // ── Helpers ───────────────────────────────────────────────────
@@ -86,21 +228,3 @@ export async function getLocation(locationId: string): Promise<Location | null> 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
-// When USE_REAL_API = true, add these helpers:
-//
-// async function getAccessToken(company: 'pi' | 'ph'): Promise<string> {
-//   const refreshToken = company === 'pi'
-//     ? process.env.GOOGLE_REFRESH_TOKEN_PI!
-//     : process.env.GOOGLE_REFRESH_TOKEN_PH!;
-//   const response = await fetch('https://oauth2.googleapis.com/token', {
-//     method: 'POST',
-//     body: new URLSearchParams({
-//       client_id: process.env.GOOGLE_CLIENT_ID!,
-//       client_secret: process.env.GOOGLE_CLIENT_SECRET!,
-//       refresh_token: refreshToken,
-//       grant_type: 'refresh_token',
-//     }),
-//   });
-//   return (await response.json()).access_token;
-// }
